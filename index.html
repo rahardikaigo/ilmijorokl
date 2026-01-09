@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<title>Cash Flow Management</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<!-- SheetJS -->
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+
+<style>
+body {
+  font-family: Arial, sans-serif;
+  margin: 0;
+  background: #f4f6f8;
+}
+header {
+  background: #1976d2;
+  color: white;
+  padding: 15px;
+  text-align: center;
+}
+nav {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+nav button {
+  background: white;
+  color: #1976d2;
+  border: none;
+  padding: 8px 12px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.container {
+  padding: 15px;
+}
+.card {
+  background: white;
+  padding: 15px;
+  border-radius: 8px;
+  margin-bottom: 15px;
+}
+input, select, button {
+  width: 100%;
+  padding: 8px;
+  margin-top: 6px;
+}
+button.primary {
+  background: #1976d2;
+  color: white;
+  border: none;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+th, td {
+  padding: 8px;
+  border-bottom: 1px solid #ddd;
+}
+.actions button {
+  margin-bottom: 5px;
+}
+.hidden { display: none; }
+@media (max-width: 600px) {
+  table { font-size: 12px; }
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <h2>Cash Flow Management</h2>
+  <nav>
+    <button onclick="showPage('dashboard')">Dashboard</button>
+    <button onclick="showPage('add')">Tambah</button>
+    <button onclick="showPage('history')">History</button>
+    <button onclick="showPage('export')">Export</button>
+  </nav>
+</header>
+
+<div class="container">
+
+<!-- DASHBOARD -->
+<div id="dashboard" class="card">
+  <h3>Ringkasan</h3>
+  <p>Total Pemasukan: <b id="income">Rp 0</b></p>
+  <p>Total Pengeluaran: <b id="expense">Rp 0</b></p>
+  <h3>Saldo: <span id="balance">Rp 0</span></h3>
+  <canvas id="chart" height="200"></canvas>
+</div>
+
+<!-- ADD -->
+<div id="add" class="card hidden">
+  <h3>Tambah Transaksi</h3>
+  <input type="date" id="tanggal">
+  <select id="jenis">
+    <option value="pemasukan">Pemasukan</option>
+    <option value="pengeluaran">Pengeluaran</option>
+  </select>
+  <input id="kategori" placeholder="Kategori">
+  <input id="deskripsi" placeholder="Deskripsi">
+  <input type="number" id="jumlah" placeholder="Jumlah">
+  <button class="primary" onclick="addTx()">Simpan</button>
+</div>
+
+<!-- HISTORY -->
+<div id="history" class="card hidden">
+  <h3>History Transaksi</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Tanggal</th>
+        <th>Jenis</th>
+        <th>Jumlah</th>
+        <th>Aksi</th>
+      </tr>
+    </thead>
+    <tbody id="historyTable"></tbody>
+  </table>
+</div>
+
+<!-- EXPORT -->
+<div id="export" class="card hidden">
+  <h3>Export & Backup</h3>
+  <button onclick="exportExcel()">Export Excel (.xlsx)</button>
+  <button onclick="exportCSV()">Export CSV</button>
+  <button onclick="backupJSON()">Backup JSON</button>
+  <input type="file" onchange="restoreJSON(this)">
+</div>
+
+</div>
+
+<script>
+const STORAGE_KEY = "cashflow_data";
+let chart;
+
+function getData() {
+  return JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+}
+function saveData(data) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+}
+
+function showPage(page) {
+  ["dashboard","add","history","export"].forEach(p=>{
+    document.getElementById(p).classList.add("hidden");
+  });
+  document.getElementById(page).classList.remove("hidden");
+  if (page === "dashboard") loadDashboard();
+  if (page === "history") loadHistory();
+}
+
+function addTx() {
+  if (!tanggal.value || !jumlah.value) {
+    alert("Tanggal dan jumlah wajib diisi");
+    return;
+  }
+  const tx = {
+    id: "TX-" + Date.now(),
+    tanggal: tanggal.value,
+    jenis: jenis.value,
+    kategori: kategori.value,
+    deskripsi: deskripsi.value,
+    jumlah: Number(jumlah.value),
+    createdAt: new Date().toISOString()
+  };
+  const data = getData();
+  data.push(tx);
+  saveData(data);
+  alert("Transaksi tersimpan");
+  tanggal.value = kategori.value = deskripsi.value = jumlah.value = "";
+  showPage("dashboard");
+}
+
+function loadDashboard() {
+  const data = getData();
+  let income = 0, expense = 0;
+  data.forEach(t=>{
+    t.jenis === "pemasukan" ? income += t.jumlah : expense += t.jumlah;
+  });
+  incomeEl.textContent = "Rp " + income.toLocaleString();
+  expenseEl.textContent = "Rp " + expense.toLocaleString();
+  balance.textContent = "Rp " + (income - expense).toLocaleString();
+  drawChart(income, expense);
+}
+
+function drawChart(income, expense) {
+  if (chart) chart.destroy();
+  chart = new Chart(document.getElementById("chart"), {
+    type: "pie",
+    data: {
+      labels: ["Pemasukan", "Pengeluaran"],
+      datasets: [{ data: [income, expense] }]
+    }
+  });
+}
+
+function loadHistory() {
+  const tbody = document.getElementById("historyTable");
+  tbody.innerHTML = "";
+  getData().forEach(t=>{
+    tbody.innerHTML += `
+      <tr>
+        <td>${t.tanggal}</td>
+        <td>${t.jenis}</td>
+        <td>Rp ${t.jumlah.toLocaleString()}</td>
+        <td class="actions">
+          <button onclick="deleteTx('${t.id}')">Hapus</button>
+        </td>
+      </tr>`;
+  });
+}
+
+function deleteTx(id) {
+  if (!confirm("Hapus transaksi?")) return;
+  saveData(getData().filter(t=>t.id!==id));
+  loadHistory();
+  loadDashboard();
+}
+
+function exportCSV() {
+  let csv = "Tanggal,Jenis,Kategori,Deskripsi,Jumlah\n";
+  getData().forEach(t=>{
+    csv += `${t.tanggal},${t.jenis},${t.kategori},${t.deskripsi},${t.jumlah}\n`;
+  });
+  download(csv, "cashflow.csv", "text/csv");
+}
+
+function exportExcel() {
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.json_to_sheet(getData());
+  XLSX.utils.book_append_sheet(wb, ws, "Cashflow");
+  XLSX.writeFile(wb, "cashflow.xlsx");
+}
+
+function backupJSON() {
+  download(JSON.stringify(getData()), "backup.json", "application/json");
+}
+
+function restoreJSON(input) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    saveData(JSON.parse(e.target.result));
+    alert("Restore berhasil");
+    loadDashboard();
+  };
+  reader.readAsText(input.files[0]);
+}
+
+function download(content, filename, type) {
+  const blob = new Blob([content], { type });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+}
+
+showPage("dashboard");
+</script>
+
+</body>
+</html>
